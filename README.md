@@ -150,7 +150,7 @@ All 300 datasets and seeds: `python eval/talent300.py run/weights run/out.jsonl 
 
 ## Licence and citation
 
-Code and weights: [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). The full text is in `LICENSE`.
+Code and weights: [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). The full text is in `LICENSE`. © 2026 LEC AI Limited.
 
 ```bibtex
 @misc{chouhan2026bishop,
