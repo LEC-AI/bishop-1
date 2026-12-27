@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lecai_bishop"
+version = "1.0.0"
+description = "Bishop 1.0: a pretrained model for tabular classification and regression"
+license = "CC-BY-NC-4.0"
+license-files = ["LICENSE"]
+authors = [{name = "LEC AI"}]
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "torch>=2.9.1",
+    "safetensors>=0.5",
+    "numpy>=1.26",
+    "pandas>=2.0",
+    "scikit-learn>=1.6",
+    "scipy>=1.11",
+    "kditransform>=1.2.0",
+]
+
+[project.scripts]
+bishop = "Bishop.example:main"
+
+[tool.setuptools]
+include-package-data = false
+
+[tool.setuptools.packages.find]
+include = ["Bishop", "Bishop.*"]
+namespaces = false
+
+[tool.setuptools.package-data]
+Bishop = ["config/*.json", "datasets/*/*.csv"]

@@ -1,0 +1,8 @@
+weights/
+run/
+outputs/
+*.safetensors
+__pycache__/
+*.egg-info/
+build/
+dist/

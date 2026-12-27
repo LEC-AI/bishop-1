@@ -1,0 +1,13 @@
+distance_km,duration_min,passengers,zone,period,fare
+6.2,19,1,center,day,18.15
+10.99,37,3,center,night,31.52
+12.2,29,3,airport,day,33.00
+21.99,60,4,center,night,52.38
+26.01,89,1,suburb,day,60.81
+13.3,46,3,suburb,night,35.09
+13.18,27,2,airport,night,35.17
+19.74,44,4,airport,day,46.95
+22.49,53,1,suburb,day,46.18
+23.69,75,1,airport,day,59.43
+10.95,23,3,airport,night,32.01
+9.05,31,1,center,night,27.14

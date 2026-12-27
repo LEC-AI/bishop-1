@@ -1,0 +1,13 @@
+distance_km,stops,hour,weather,service,status
+9.6,5,20,clear,express,on_time
+7.4,0,20,clear,express,on_time
+8.3,5,14,clear,express,on_time
+25.2,5,8,clear,express,late
+14.5,10,12,clear,express,late
+11.2,2,12,rain,standard,on_time
+27.6,8,15,rain,express,late
+7.0,2,21,cloudy,express,on_time
+25.7,9,7,rain,standard,late
+22.8,9,19,cloudy,express,late
+19.7,7,17,rain,express,late
+9.7,7,10,clear,standard,on_time
