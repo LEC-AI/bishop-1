@@ -35,12 +35,7 @@ Our own runs of Bishop 1.0 at the release commit, with default settings. Places 
 | TabArena Lite | 51 datasets | 5th of 123 models (7th of all 139 entries), Elo 2040 |
 | ScoringBench | 98 datasets, 490 folds | 9th of 75 on CRPS, 2nd on density |
 
-<p align="center"><img src="assets/talent.png" alt="TALENT: average rank of the ten highest placed methods with 95% intervals. Bishop 1.0 is 5th with 9.62." width="560"></p>
-
-<p align="center">
-<img src="assets/tabarena.png" alt="TabArena Lite: Elo of the ten highest placed entries with intervals. Bishop 1.0 is 7th with 2040." width="48%">
-<img src="assets/scoringbench.png" alt="ScoringBench: Bishop 1.0's place among 75 entries on the accuracy and density scores, from 2nd on density to 11th on squared error." width="48%">
-</p>
+<p align="center"><img src="assets/results.png" alt="Bishop 1.0 results. TALENT: 5th of 54 methods, average rank 9.62. TabArena Lite: 5th of 123 models and 7th of all 139 entries, Elo 2040. ScoringBench: 9th of 75 on CRPS and 2nd on density." width="100%"></p>
 
 We also ran five open collections of public tables. They have no leaderboard, so these are scores and not places. The figures cover the normal sized tasks. Six large tables did not finish a run inside an hour.
 
