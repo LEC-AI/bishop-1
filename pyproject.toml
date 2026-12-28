@@ -16,7 +16,7 @@ dependencies = [
     "safetensors>=0.5",
     "numpy>=1.26",
     "pandas>=2.0",
-    "scikit-learn>=1.6",
+    "scikit-learn>=1.6,<1.10",
     "scipy>=1.11",
     "kditransform>=1.2.0",
 ]
