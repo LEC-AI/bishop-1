@@ -1,0 +1,14 @@
+Bishop 1.0
+Copyright 2026 LEC AI
+
+This product includes software and model weights released by LEC AI under the
+Creative Commons Attribution-NonCommercial 4.0 International licence. See LICENSE.
+
+Third party credits
+-------------------
+
+Synthetic data generation. The generator used to pretrain Bishop 1.0 adapts the
+open source approach of Kumo Tabular (Apache License 2.0) in how directed acyclic
+graphs and edge functions are sampled, with changes of our own described in the
+technical report. The Bishop 1.0 weights were pretrained from scratch; no third
+party weights are included in this release.
