@@ -31,11 +31,11 @@ Our own runs of Bishop 1.0 at the release commit, with default settings. Places 
 
 | Board | What was run | Place |
 |---|---|---|
-| TALENT | 300 tables, 15 seeds, 4,500 runs | 5th of 54 methods, mean rank 9.62 |
+| TALENT | 300 tables, 15 seeds, 4,500 runs | 5th of 54 methods, mean rank 9.62, Elo 1899 |
 | TabArena Lite | 51 datasets | 5th of 123 models (7th of all 139 entries), Elo 2040 |
 | ScoringBench | 98 datasets, 490 folds | 9th of 75 on CRPS, 2nd on density |
 
-<p align="center"><img src="assets/results.png" alt="Bishop 1.0 results. TALENT: 5th of 54 methods, average rank 9.62. TabArena Lite: 5th of 123 models and 7th of all 139 entries, Elo 2040. ScoringBench: 9th of 75 on CRPS and 2nd on density." width="100%"></p>
+<p align="center"><img src="assets/results.png" alt="Bishop 1.0 results. TALENT: 5th of 54 methods, average rank 9.62, Elo 1899. TabArena Lite: 5th of 123 models and 7th of all 139 entries, Elo 2040. ScoringBench: 9th of 75 on CRPS and 2nd on density." width="100%"></p>
 
 We also ran five open collections of public tables. They have no leaderboard, so these are scores and not places. The figures cover the normal sized tasks. Six large tables did not finish a run inside an hour.
 
