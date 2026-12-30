@@ -46,13 +46,13 @@ def infer(m, tr, y, te, reg, k, seed):
     import torch
     from Bishop.engine.tables import RecipeBook, class_matrix
     from sklearn.preprocessing import LabelEncoder
-    asvd = m.adaptive_svd; m.key = seed; m.recipes = RecipeBook(m.recipes.plans, seed); m.adaptive_svd = asvd; m.label_encoder = LabelEncoder()
+    solver = m.auto_solver; m.key = seed; m.recipes = RecipeBook(m.recipes.plans, seed); m.auto_solver = solver; m.label_encoder = LabelEncoder()
     if reg or k <= 10:
         return np.asarray(m.infer(tr, y, te, task_type="Regression" if reg else "Classification"))
     # More than 10 classes: every member sees its own grouping of the classes; class score = mean log probability of its groups.
     from Bishop.engine.pooling import label_orders
     from Bishop.runtime import reset_rng
-    reset_rng(deterministic=m.deterministic); m.autobatch_stats = []
+    reset_rng(deterministic=m.deterministic); m.chunking_stats = []
     src = {mode: class_matrix(tr, te, dates=mode) for mode in m.recipes.policies}
     book = codes(k, len(m.recipes.plans), seed); total = 0
     for x, row, order in zip(m.recipes.matrices(src, len(y)), book, label_orders(10, len(book), seed), strict=True):
@@ -63,7 +63,7 @@ def infer(m, tr, y, te, reg, k, seed):
 
 def main():
     a = argparse.ArgumentParser(); [a.add_argument(x) for x in ("weights", "out", "names", "seeds")]
-    a.add_argument("--val", action="store_true"); a.add_argument("--temp", type=float, default=.9); a.add_argument("--impute", action="store_true"); a.add_argument("--old-config"); a.add_argument("--label", default="new")
+    a.add_argument("--val", action="store_true"); a.add_argument("--temp", type=float, default=.9); a.add_argument("--impute", action="store_true"); a.add_argument("--label", default="new")
     a = a.parse_args(); root = os.environ["TALENT_DATA_DIR"]
     lo, _, hi = a.seeds.partition("-"); seeds = range(int(lo), int(hi or lo) + 1)
     import torch
@@ -85,8 +85,7 @@ def main():
                 else:
                     cl = np.unique(y); k = len(cl); assert np.isin(yt, cl).all(); y, yt = np.searchsorted(cl, y), np.searchsorted(cl, yt)
                 if kind not in models:
-                    models[kind] = create_estimator(kind, model_path=f"{a.weights}/Bishop-1_{kind[:3] if reg else 'cls'}.safetensors", autobatch=True, adaptive_svd=not a.old_config,
-                        **({"inference_config_path": f"{a.old_config}/{kind}.json"} if a.old_config else {}))
+                    models[kind] = create_estimator(kind, model_path=f"{a.weights}/Bishop-1_{kind[:3] if reg else 'cls'}.safetensors", chunking=True, auto_solver=True)
                 m = models[kind]; m.regression_temperature = a.temp
                 torch.cuda.empty_cache(); torch.cuda.reset_peak_memory_stats(); t = time.time()
                 p = infer(m, tr, y, te, reg, k, seed); p = p.reshape(-1) if reg else p

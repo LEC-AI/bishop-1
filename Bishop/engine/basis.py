@@ -136,7 +136,7 @@ def _fill():
 
 def _axis_transform(tag, count, key):
     if tag == "power":
-        # Share the imputer between both passes, as in the reference computation.
+        # Share the imputer between both passes.
         fill = _fill()
         return Pipeline(
             [
@@ -152,24 +152,24 @@ def _axis_transform(tag, count, key):
         return RobustScaler(unit_variance=True)
     if tag is None:
         return FunctionTransformer()
-    if tag in ("kdi_uni", "kdi_norm"):
-        distribution = "uniform" if tag == "kdi_uni" else "normal"
-        return KernelRanks(alpha=1.0, output_distribution=distribution)
-    if not tag.startswith("quantile_"):
+    family, _, grid = tag.partition("_")
+    if family == "kernel":
+        return KernelRanks(alpha=1.0, output_distribution=grid)
+    if family not in ("uniform", "normal"):
         raise ValueError(f"Unknown feature transform {tag}")
-    cap = count if tag.endswith("_all_data") else 10000
-    width = max(count // (10 if tag.endswith("_10") else 5), 2)
+    cap = count if grid == "full" else 10000
+    width = max(count // (10 if grid == "10" else 5), 2)
     return EmpiricalRanks(
         n_quantiles=max(1, min(width, count, cap)),
         subsample=cap,
         random_state=key,
-        output_distribution="uniform" if "_uniform_" in tag else "normal",
+        output_distribution=family,
     )
 
 
 @lru_cache(maxsize=1)
 def _load_cuml_reducer():
-    """Import the optional CUDA implementation only for adaptive fits."""
+    """Import the optional CUDA implementation only when the solver is selected automatically."""
     try:
         from cuml.decomposition import TruncatedSVD as CudaReducer
     except Exception as exc:
@@ -186,17 +186,15 @@ def _load_cuml_reducer():
 class _RankReducer(TransformerMixin, BaseEstimator):
     """Choose a backend on the training rows and reuse the fitted basis for queries."""
 
-    def __init__(self, rank, *, seed=None, limits=None, iterations=15):
+    def __init__(self, rank, *, seed=None, iterations=15):
         self.rank = rank
         self.seed = seed
-        self.limits = limits
         self.iterations = iterations
 
     def _solver_order(self, height, width):
-        bounds = self.limits or {}
-        wide = width > bounds.get("wide_feat", 256) and self.rank <= bounds.get("wide_k", 10)
-        small = height < bounds.get("small_rows", 500) and self.rank <= bounds.get("small_k", 15)
-        medium = height < bounds.get("base_rows", 2000) and self.rank <= bounds.get("base_k", 10)
+        wide = width > 256 and self.rank <= 10
+        small = height < 500 and self.rank <= 15
+        medium = height < 2000 and self.rank <= 10
         if wide or small or medium:
             return ("arpack", "jacobi", "full")
         return ("jacobi", "full", "arpack")
@@ -241,12 +239,9 @@ class _RankReducer(TransformerMixin, BaseEstimator):
         return np.asarray(self.reducer_.transform(X))
 
 
-def _append_components(columns, rank, seed, *, adaptive_svd=False, options=None):
-    if adaptive_svd:
-        limits = {
-            name.removeprefix("svd_"): value for name, value in (options or {}).items() if name.startswith("svd_")
-        }
-        reducer = _RankReducer(rank, seed=seed, limits=limits)
+def _append_components(columns, rank, seed, *, auto_solver=False):
+    if auto_solver:
+        reducer = _RankReducer(rank, seed=seed)
     else:
         reducer = TruncatedSVD(algorithm="arpack", n_components=rank, random_state=seed)
     latent = Pipeline(
@@ -263,14 +258,14 @@ def _append_components(columns, rank, seed, *, adaptive_svd=False, options=None)
     return Pipeline([("columns", columns), ("expand", combined)])
 
 
-def rebalance(matrix, count, discrete, options, key, *, adaptive_svd=False):
+def rescale(matrix, count, discrete, options, key, *, auto_solver=False):
     width = matrix.shape[1]
     indices = list(range(width))
     continuous = [i for i in indices if i not in discrete]
-    joint = options["discrete_flag"]
+    joint = options["include_categories"]
     selected = discrete + continuous if joint else continuous
     stages = []
-    if options["original_flag"]:
+    if options["keep_raw"]:
         stages.append(("raw", "passthrough", indices))
         categories = discrete
     elif joint:
@@ -278,12 +273,12 @@ def rebalance(matrix, count, discrete, options, key, *, adaptive_svd=False):
     else:
         stages.append(("levels", "passthrough", discrete))
         categories = list(range(len(discrete)))
-    for name in options["worker_tags"]:
+    for name in options["transforms"]:
         stages.append((name or "identity", _axis_transform(name, count, key), selected))
     transform = ColumnTransformer(stages, remainder="drop", sparse_threshold=0.0)
-    if options["svd_tag"] == "svd" and width >= 2:
-        rank = max(1, min(count // 10 + 1, width // 2, options.get("svd_max_components", width)))
-        transform = _append_components(transform, rank, key, adaptive_svd=adaptive_svd, options=options)
+    if options["rank"] is not None and width >= 2:
+        rank = max(1, min(count // 10 + 1, width // 2, options["rank"]))
+        transform = _append_components(transform, rank, key, auto_solver=auto_solver)
     train, query = matrix[:count], matrix[count:]
     transform.fit(train)
     return (

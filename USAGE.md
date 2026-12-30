@@ -35,7 +35,7 @@ Use the file that matches your task. Bishop loads the shared network and the out
 
 The installed package includes the CSV files in `Bishop/datasets/classification/` and `Bishop/datasets/regression/`, plus both task configurations. Supply the weights separately. Bishop reads local files and never downloads weights.
 
-Run the examples from any working directory with the following layout. The full source archive already includes these files. If the weights are stored elsewhere, change `--model-path` to the corresponding file.
+Run the examples from any working directory with the following layout. If the weights are stored elsewhere, change `--model-path` to the corresponding file.
 
 ```text
 weights/
@@ -43,7 +43,7 @@ weights/
   Bishop-1_reg.safetensors
 ```
 
-If you have the supplied `weights.sha256` file, run `sha256sum -c weights.sha256` from the directory containing it. Each example needs only its own weight file. The installed command creates `outputs/` automatically and preserves the order of the query rows.
+To check the weight files, run `sha256sum -c /path/to/weights.sha256` from the directory that holds them. The checksum file is in the project root. Each example needs only its own weight file. The installed command creates `outputs/` automatically and preserves the order of the query rows.
 
 ## Classification — predict delivery status
 
@@ -69,7 +69,7 @@ on_time,7.2858136e-05,0.99992716
 on_time,3.676903e-05,0.9999632
 ```
 
-The example prints `Accuracy 1.0` on the verified setup. For the first delivery, the model assigns approximately 99.9927% probability to an on-time arrival.
+With the tested versions, the example prints `Accuracy 1.0`. For the first delivery, the model assigns approximately 99.9927% probability to an on-time arrival.
 
 ## Regression — predict a fare
 
@@ -95,7 +95,7 @@ prediction
 31.72192173870328
 ```
 
-The verified example prints `RMSE 0.20787064869452687`. The first predicted fare is about 18.15 against an observed 18.15. Both examples illustrate the file format. Their scores do not measure performance on real trips.
+With the tested versions, the example prints `RMSE 0.20787064869452687`. The first predicted fare is about 18.15 against an observed 18.15. Both examples illustrate the file format. Their scores do not measure performance on real trips.
 
 ## Use your own data
 
@@ -115,14 +115,14 @@ bishop predict --task-type classification --data-dir data \
 - Pick a GPU with `--device`. If omitted, the first visible GPU is used.
 - Omit `--output-path` to preview five rows. Use a new filename on each run. Existing outputs are protected. Output directories are created automatically.
 - Use a `.npy` filename to save raw outputs for exact comparisons. Classification gives an array of shape `(rows, classes)` in sorted label order. Regression gives an array of shape `(rows,)`.
-- Append `--autobatch` to enable AutoBatch V2 for individual operations. It is off by default and independent of query splitting.
-- CUDA mixed precision is on by default. Bishop inherits the current PyTorch autocast dtype at each forward pass. Use `--no-mix-precision` or `create_estimator(..., mix_precision=False)` to disable autocast.
+- Append `--chunking` to split individual operations so they fit in memory. It is off by default and independent of query splitting.
+- CUDA mixed precision is on by default. Bishop inherits the current PyTorch autocast dtype at each forward pass. Use `--no-mixed-precision` or `create_estimator(..., mixed_precision=False)` to disable autocast.
 - Each task uses 32 ensemble members from the packaged JSON configuration. Date detection and missing date estimates use training rows only. Both tasks use seed 0 and a temperature of 0.9. By default Bishop inherits the caller's TF32 settings and allows FlashAttention when the backend supports it. Use the same hardware, software, thread settings, weights and inputs for exact comparisons.
 - Pass `--deterministic` or `deterministic=True` to request deterministic algorithms and disable TF32 and FlashAttention. The CLI also limits CPU threads in this mode.
 
 ### Select the SVD solver
 
-The supplied classification recipe does not use SVD. Eleven of the 32 regression members use SVD. Bishop selects the solver automatically by default. Pass `--no-adaptive-svd` to use scikit-learn ARPACK for every SVD operation. The setting is independent of AutoBatch and CUDA mixed precision. In Python, pass the option to the estimator or change it between calls.
+The packaged classification recipe does not use SVD. Eleven of the 32 regression members use SVD. Bishop selects the solver automatically by default. Pass `--no-auto-solver` to use scikit-learn ARPACK for every SVD operation. The setting is independent of chunking and CUDA mixed precision. In Python, pass the option to the estimator or change it between calls.
 
 ```python
 from Bishop import create_estimator
@@ -130,19 +130,19 @@ from Bishop import create_estimator
 model = create_estimator(
     "classification",
     model_path="weights/Bishop-1_cls.safetensors",
-    adaptive_svd=True,
+    auto_solver=True,
 )
 probabilities = model.infer(X_train, y_train, X_test, task_type="Classification")
-model.adaptive_svd = False
+model.auto_solver = False
 ```
 
-Only members that already use SVD are affected. The requested rank stays unchanged. Adaptive mode uses ARPACK first when any of these conditions holds for the training matrix presented to SVD.
+Only members that already use SVD are affected. The requested rank stays unchanged. Automatic selection uses ARPACK first when any of these conditions holds for the training matrix presented to SVD.
 
 - More than 256 columns and rank at most 10
 - Fewer than 500 rows and rank at most 15
 - Fewer than 2,000 rows and rank at most 10
 
-Other shapes start with cuML Jacobi using 15 iterations. A GPU failure triggers a retry with cuML full SVD, then ARPACK if it has not already been tried. If an initial ARPACK fit fails, Bishop tries Jacobi and then full SVD. Without a compatible cuML installation, adaptive mode warns and uses ARPACK. The ARPACK-only path skips the cuML import.
+Other shapes start with cuML Jacobi using 15 iterations. A GPU failure triggers a retry with cuML full SVD, then ARPACK if it has not already been tried. If an initial ARPACK fit fails, Bishop tries Jacobi and then full SVD. Without a compatible cuML installation, automatic selection warns and uses ARPACK. The ARPACK-only path skips the cuML import.
 
 The fitted solver transforms both training and query rows. The solver can change numerical results even with the same seed. Use identical solver settings and environments for exact comparisons. To inspect solver choices, set the `Bishop.engine.basis` logger to INFO and enable an INFO handler.
 
@@ -161,7 +161,7 @@ The context restores the previous dtype on exit. Changing the dtype can change p
 
 ## Configure the ensemble
 
-Use `--inference-config-path path/to/recipe.json` to load your own settings. Start with a copy of `Bishop/config/classification.json` or `Bishop/config/regression.json`. Both files use version 1. The following small configuration illustrates the format. It uses two members, so its predictions differ from those of the packaged ensemble.
+Use `--config-path path/to/recipe.json` to load your own settings. Start with a copy of `Bishop/config/classification.json` or `Bishop/config/regression.json`. Both files use version 1. The following small configuration illustrates the format. It uses two members, so its predictions differ from those of the packaged ensemble.
 
 ```json
 {
@@ -178,5 +178,5 @@ Use `--inference-config-path path/to/recipe.json` to load your own settings. Sta
 
 - Define a transform once under `profiles`. The `scale` can be `identity`, `power`, `robust`, `kernel_uniform`, `kernel_normal`, `uniform_5`, `uniform_10`, `uniform_full`, `normal_5`, `normal_10` or `normal_full`. Use `include_categories` to transform categorical codes too, `keep_raw` to include the input columns, or `rank` to cap the number of additional SVD components. Both flags default to false. Omitting the rank skips SVD.
 - Each entry in `members` selects a profile. The default category encoding is `permuted`. Other choices are `ordinal`, `frequent`, `indicators`, `numeric` and `none`. Column `order` defaults to `fixed` and can also be `rotate` or `shuffle`.
-- Set `dates` or `signature` to true to enable date processing or a row fingerprint. Set `products` to a positive integer to limit generated feature interactions. All three steps are disabled when omitted.
-- The order of members controls seed assignment and aggregation. Keep the original order to reproduce the packaged predictions. Previously exported configurations with fully expanded pipelines are also accepted.
+- Set `dates` or `signature` to true to enable date processing or a row signature. Set `products` to a positive integer to limit generated feature interactions. All three steps are disabled when omitted.
+- The order of members controls seed assignment and aggregation. Keep the original order to reproduce the packaged predictions.

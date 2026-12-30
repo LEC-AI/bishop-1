@@ -4,9 +4,7 @@ from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from functools import wraps
 from inspect import signature
-from typing import Literal
 
-import numpy as np
 import torch
 
 from ._inputs import SplitInputs
@@ -36,10 +34,10 @@ _scope = ContextVar("bishop.batching.scope", default=None)
 
 
 @contextmanager
-def autobatch_mode(enabled=True):
+def chunking_mode(enabled=True):
     """Enable or suspend scheduling without affecting other contexts."""
     if not isinstance(enabled, bool):
-        raise TypeError("autobatch must be a bool")
+        raise TypeError("chunking must be a bool")
     token = _enabled.set(enabled)
     try:
         yield
@@ -48,7 +46,7 @@ def autobatch_mode(enabled=True):
 
 
 @contextmanager
-def autobatch_scope():
+def chunking_scope():
     """Share the current plan cache until the outermost call returns."""
     state = _scope.get()
     if state is not None:
@@ -62,30 +60,26 @@ def autobatch_scope():
         _scope.reset(token)
 
 
-def v2_active() -> bool:
-    return _enabled.get() and _scope.get() is not None
-
-
-def mark_small_forward(x, embed_dim, features_per_group, target_tokens):
+def mark_small_forward(x, embed_dim, group_width, target_tokens):
     state = _scope.get()
     if state is not None:
-        state.small_forward = small_input(x, embed_dim, features_per_group, target_tokens)
+        state.small_forward = small_input(x, embed_dim, group_width, target_tokens)
 
 
-def scoped_autobatch(func):
+def scoped_chunking(func):
     """Capture the counters for a network invocation, including failed calls."""
     @wraps(func)
     def forward(self, features, *args, **kwargs):
-        self.last_autobatch_stats = {}
-        with autobatch_mode(self.autobatch):
-            if not self.autobatch:
+        self.last_chunking_stats = {}
+        with chunking_mode(self.chunking):
+            if not self.chunking:
                 return func(self, features, *args, **kwargs)
-            with autobatch_scope() as stats:
-                mark_small_forward(features, self.embed_dim, self.features_per_group, self.target_tokens)
+            with chunking_scope() as stats:
+                mark_small_forward(features, self.embed_dim, self.group_width, self.target_tokens)
                 try:
                     return func(self, features, *args, **kwargs)
                 finally:
-                    self.last_autobatch_stats = dict(stats)
+                    self.last_chunking_stats = dict(stats)
     return forward
 
 
@@ -137,14 +131,9 @@ def _execute(operation, args, kwargs, inputs, tagged, state, plan, width, adjust
     return output.finish()
 
 
-def autobatch(
-    batch_size: int | None = None,
-    batch_dim: int = 0,
-    auto_adjust: bool = True,
-    inplace: bool = True,
-    element_type: Literal["tensor", "ndarray"] = "tensor",
-    num_batched_tensor: int | None = None,
+def chunked(
     *,
+    axis=0,
     split_args_names=None,
     can_split=None,
     signature_extra=None,
@@ -155,16 +144,9 @@ def autobatch(
     Name selectors, split predicates and signature extensions receive bound
     arguments. A string cache selector names the hook on the owning module.
     """
-    if element_type not in ("tensor", "ndarray"):
-        raise ValueError(f"invalid element_type: {element_type}")
-    if batch_size is not None and batch_size < 1:
-        raise ValueError("batch_size must be positive")
-    element = torch.Tensor if element_type == "tensor" else np.ndarray
+    element = torch.Tensor
     hook = kv_feature_axis if isinstance(kv_feature_axis, str) else None
-    fast = (
-        batch_size is None and element is torch.Tensor
-        and (hook is not None or kv_feature_axis is False)
-    )
+    fast = hook is not None or kv_feature_axis is False
 
     def decorate(operation):
         parameters = signature(operation)
@@ -185,7 +167,7 @@ def autobatch(
                     answer = operation(*args, **kwargs)
                 except (RuntimeError, MemoryError) as error:
                     reason = _retry_kind(error)
-                    if not auto_adjust or reason is None:
+                    if reason is None:
                         raise
                     failure = error
                 else:
@@ -198,10 +180,10 @@ def autobatch(
             names = split_args_names(values) if callable(split_args_names) else split_args_names
             if callable(kv_feature_axis):
                 tagged = kv_feature_axis(values)
-            inputs = SplitInputs(bound, batch_dim, element, names, num_batched_tensor)
+            inputs = SplitInputs(bound, axis, element, names, None)
             if inputs.total is None or inputs.total <= 1 or (can_split is not None and not can_split(values)):
                 if tagged:
-                    return _attempt(operation, args, kwargs, inputs, True, 0, inputs.total, None, inplace)
+                    return _attempt(operation, args, kwargs, inputs, True, 0, inputs.total, None, True)
                 if failure is not None:
                     raise failure
                 return operation(*args, **kwargs)
@@ -210,8 +192,8 @@ def autobatch(
             if failure is not None:
                 failure.__traceback__ = None
                 del failure
-            plan, width = state.choose(key, inputs, batch_size, reason, _initial_limit)
-            return _execute(operation, args, kwargs, inputs, tagged, state, plan, width, auto_adjust, inplace)
+            plan, width = state.choose(key, inputs, None, reason, _initial_limit)
+            return _execute(operation, args, kwargs, inputs, tagged, state, plan, width, True, True)
 
         @wraps(operation)
         def invoke(*args, **kwargs):
@@ -220,7 +202,7 @@ def autobatch(
             state = _scope.get()
             if state is not None:
                 return dispatch(args, kwargs, state)
-            with autobatch_scope():
+            with chunking_scope():
                 return dispatch(args, kwargs, _scope.get())
 
         return invoke

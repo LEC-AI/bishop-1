@@ -37,10 +37,7 @@ def _recoverable(failure):
                 for fragment in (
                     PREALLOC_QUERY_CUT_MARK,
                     "out of memory",
-                    "retryable cuda out_of_memory",
                     "cuda error: invalid configuration argument",
-                    "cudaerrorinvalidconfiguration",
-                    "retryable cuda invalid_configuration",
                 )
             ):
                 return True
@@ -54,7 +51,7 @@ _REGRESSION_QUERY_LIMIT = 957
 
 
 def _query_limit(training, total, columns, *, regression):
-    """Use full queries when safe, otherwise preserve the baseline batch boundaries."""
+    """Use full queries when safe, otherwise keep fixed batch boundaries."""
     elements_per_row = ((columns + 1) // 2) * GATE_SIZE
     cap = (2**32 - 1) // elements_per_row - training
     if cap <= 0 or total <= cap:
@@ -75,10 +72,10 @@ class Estimator:
         *,
         tensors,
         device,
-        inference_config,
-        autobatch=False,
-        mix_precision=True,
-        adaptive_svd=True,
+        config,
+        chunking=False,
+        mixed_precision=True,
+        auto_solver=True,
         deterministic=False,
     ):
         from Bishop.network import restore
@@ -86,41 +83,41 @@ class Estimator:
         self.deterministic = deterministic
         self.key = 0
         self.accelerator = torch.device(device)
-        self.mix_precision = mix_precision
+        self.mixed_precision = mixed_precision
         reset_rng(deterministic=self.deterministic)
-        plans = _read_plans(inference_config)
+        plans = _read_plans(config)
         self.core = restore(tensors)
-        self.autobatch = autobatch
-        self.autobatch_stats = []
+        self.chunking = chunking
+        self.chunking_stats = []
         self.recipes = RecipeBook(plans, self.key)
-        self.adaptive_svd = adaptive_svd
+        self.auto_solver = auto_solver
         self.label_encoder = LabelEncoder()
 
     @property
-    def adaptive_svd(self):
+    def auto_solver(self):
         """Enable size-dependent SVD selection independently of inference batching."""
-        return self.recipes.adaptive_svd
+        return self.recipes.auto_solver
 
-    @adaptive_svd.setter
-    def adaptive_svd(self, enabled):
+    @auto_solver.setter
+    def auto_solver(self, enabled):
         if not isinstance(enabled, bool):
-            raise TypeError("adaptive_svd must be a bool")
-        self.recipes.adaptive_svd = enabled
+            raise TypeError("auto_solver must be a bool")
+        self.recipes.auto_solver = enabled
 
     @property
-    def autobatch(self):
-        return self.core.autobatch
+    def chunking(self):
+        return self.core.chunking
 
-    @autobatch.setter
-    def autobatch(self, value):
+    @chunking.setter
+    def chunking(self, value):
         if not isinstance(value, bool):
-            raise TypeError("autobatch must be a bool")
-        self.core.autobatch = value
+            raise TypeError("chunking must be a bool")
+        self.core.chunking = value
 
     def infer(self, context, response, query, task_type="Classification"):
         if task_type != self.core.task_type:
             raise ValueError(f"Loaded {self.core.task_type} weights, got {task_type}.")
-        self.autobatch_stats = []
+        self.chunking_stats = []
         if not len(query) or not len(context) or len(context) != len(response):
             raise ValueError("Expected nonempty train/test data and one label per train row")
         reset_rng(deterministic=self.deterministic)
@@ -149,7 +146,7 @@ class Estimator:
         members = self.recipes.matrices(source, len(normalized))
         scores = [self._evaluate(values, normalized.copy(), None) for values in members]
         return response_mean(
-            scores, self.core._reg_borders, center, spread, temperature=self.regression_temperature
+            scores, self.core._bin_edges, center, spread, temperature=self.regression_temperature
         )
 
     def _tensor(self, array):
@@ -161,7 +158,7 @@ class Estimator:
         torch.cuda.manual_seed_all(self.key)
         backend = self.accelerator.type
         with (
-            torch.autocast(device_type=backend, enabled=self.mix_precision and backend == "cuda"),
+            torch.autocast(device_type=backend, enabled=self.mixed_precision and backend == "cuda"),
             torch.inference_mode(),
         ):
             result = self.core(
@@ -170,12 +167,12 @@ class Estimator:
                 context_size=count,
                 mode="Regression" if order is None else "Classification",
             )
-            if self.autobatch:
-                self.autobatch_stats.append(self.core.last_autobatch_stats)
+            if self.chunking:
+                self.chunking_stats.append(self.core.last_chunking_stats)
             if order is None:
-                scores = result["reg_output"][0]
+                scores = result["values"][0]
             else:
-                scores = result["cls_output"].squeeze(0)[:, : len(order)].float() / 0.9
+                scores = result["scores"].squeeze(0)[:, : len(order)].float() / 0.9
                 scores = scores[..., order]
         return scores.detach().cpu()
 

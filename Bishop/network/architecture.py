@@ -5,7 +5,7 @@ from __future__ import annotations
 import torch
 from torch import nn
 
-from .batching import scoped_autobatch
+from .batching import scoped_chunking
 from .block import TableBlock
 from .representation import FeaturePairs, Response, Targets
 from .routing import SLOTS, WIDTH
@@ -19,10 +19,10 @@ class TableNetwork(nn.Module):
         if task not in {"classification", "regression"}:
             raise ValueError(f"Unsupported task: {task}")
         self.task_type = task.title()
-        self.autobatch = False
-        self.last_autobatch_stats = {}
+        self.chunking = False
+        self.last_chunking_stats = {}
         self.embed_dim = WIDTH
-        self.features_per_group = 2
+        self.group_width = 2
         self.target_tokens = SLOTS
         self.features = FeaturePairs()
         self.labels = Targets()
@@ -31,9 +31,9 @@ class TableNetwork(nn.Module):
             self.class_head = Response(256, 10, deep=True)
         else:
             self.value_head = Response(512, BINS, deep=False)
-            self.register_buffer("_reg_borders", torch.empty(BINS + 1))
+            self.register_buffer("_bin_edges", torch.empty(BINS + 1))
 
-    @scoped_autobatch
+    @scoped_chunking
     def forward(self, features, labels, context_size, mode):
         if mode != self.task_type:
             raise ValueError(f"Loaded {self.task_type} weights, got {mode}.")
@@ -55,8 +55,8 @@ class TableNetwork(nn.Module):
             table = block(table, context_size)
         query = table[:, context_size:, -SLOTS:, :]
         if regression:
-            return {"reg_output": [self.value_head(query)]}
-        return {"cls_output": self.class_head(query)}
+            return {"values": [self.value_head(query)]}
+        return {"scores": self.class_head(query)}
 
 
 def restore(bundle):

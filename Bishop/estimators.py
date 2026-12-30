@@ -28,14 +28,14 @@ class _Base(BaseEstimator):
         self.random_state = random_state
 
     def _load(self):
-        self.model_ = create_estimator(self._task, model_path=self.model_path, autobatch=True, adaptive_svd=True)
+        self.model_ = create_estimator(self._task, model_path=self.model_path, chunking=True, auto_solver=True)
         self._seed()
 
     def _seed(self):
         m = self.model_
         m.key = int(self.random_state or 0)
         m.recipes = RecipeBook(m.recipes.plans, m.key)
-        m.adaptive_svd = True
+        m.auto_solver = True
         m.label_encoder = LabelEncoder()
 
     def _frame(self, X):
@@ -61,13 +61,13 @@ class BishopRegressor(RegressorMixin, _Base):
         self._seed()
         m, X = self.model_, self._frame(X)
         reset_rng(deterministic=m.deterministic)
-        m.autobatch_stats = []
+        m.chunking_stats = []
         tables = {}
         for mode in m.recipes.policies:
             tables[mode], y, center, spread = regression_matrix(self.X_, self.y_, X, dates=mode)
         scores = [m._evaluate(table, y.copy(), None) for table in m.recipes.matrices(tables, len(y))]
         # The steps of pooling.response_mean, keeping the bin probabilities it reduces to one value per row.
-        grid, t = m.core._reg_borders.cpu(), m.regression_temperature
+        grid, t = m.core._bin_edges.cpu(), m.regression_temperature
         mass = torch.stack([_mass_on_grid(s[0] if t == 1.0 else s[0].float() / t, grid) for s in scores]).mean(0)
         density = torch.softmax(mass.log().float(), -1)
         widths = grid[1:] - grid[:-1]
@@ -103,7 +103,7 @@ class BishopClassifier(ClassifierMixin, _Base):
         """Above 10 classes each member sees its own grouping; a class scores the mean log probability of its groups."""
         m, y = self.model_, self.y_
         reset_rng(deterministic=m.deterministic)
-        m.autobatch_stats = []
+        m.chunking_stats = []
         book = class_codes(len(self.classes_), len(m.recipes.plans), m.key)
         tables = {mode: class_matrix(self.X_, X, dates=mode) for mode in m.recipes.policies}
         total = 0

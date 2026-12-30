@@ -42,7 +42,7 @@ def retry_kind(error):
         text = str(error).lower()
         if "cuda out of memory" in text or "cuda error: out of memory" in text:
             return "oom"
-        if "cuda error: invalid configuration argument" in text or "cudaerrorinvalidconfiguration" in text:
+        if "cuda error: invalid configuration argument" in text:
             return "launch"
     return None
 
@@ -172,7 +172,7 @@ class ResultTree:
         for leaf, item in self._leaves(result):
             if leaf.buffer is not None or leaf.pieces is not None:
                 if axis_size(item, self.axis) != right - left:
-                    raise ValueError("autobatch output batch axis changed between chunks")
+                    raise ValueError("output batch axis changed between chunks")
             if leaf.buffer is not None:
                 target = section(leaf.buffer, self.axis, left, right)
                 if isinstance(target, torch.Tensor):

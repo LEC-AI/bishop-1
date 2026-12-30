@@ -3,7 +3,7 @@
 import torch
 from torch import nn
 from torch.nn import functional as F
-from .batching import autobatch
+from .batching import chunked
 from .routing import LABEL_WIDTH, WIDTH, SLOTS, Gain, standardize
 
 
@@ -54,15 +54,15 @@ class FeaturePairs(nn.Module):
         )
         self.position = nn.Linear(WIDTH // 4, WIDTH)
 
-    @autobatch(batch_dim=1, split_args_names=("cells",))
+    @chunked(axis=1, split_args_names=("cells",))
     def _numeric(self, cells):
         return self.scalar(cells)
 
-    @autobatch(batch_dim=1, split_args_names=("combined",))
+    @chunked(axis=1, split_args_names=("combined",))
     def _fuse(self, combined):
         return self.combine(combined.flatten(3))
 
-    @autobatch(batch_dim=1, split_args_names=("cells",))
+    @chunked(axis=1, split_args_names=("cells",))
     def _encode(self, cells):
         absent = torch.isnan(cells)
         values = self._numeric(cells.masked_fill(absent, 0.0))
@@ -102,7 +102,7 @@ class Targets(nn.Module):
         query = self.unknown_class(torch.zeros_like(labels[:, observed:], dtype=torch.int))
         return torch.cat((context, query), dim=1)
 
-    @autobatch(batch_dim=1, split_args_names=("labels",))
+    @chunked(axis=1, split_args_names=("labels",))
     def _numbers(self, labels):
         missing = ~torch.isfinite(labels)
         known = self.number(labels.masked_fill(missing, 0.0).unsqueeze(-1))
@@ -135,7 +135,7 @@ class Response(nn.Module):
         self.readout = nn.Sequential(*stages, nn.Linear(4096, outputs))
         self.classification = deep
 
-    @autobatch(batch_dim=1, split_args_names=("query",),
+    @chunked(axis=1, split_args_names=("query",),
                signature_extra=lambda a: a["self"].classification)
     def forward(self, query):
         context = standardize(query).flatten(-2)

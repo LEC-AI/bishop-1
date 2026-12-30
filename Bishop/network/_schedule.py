@@ -87,14 +87,14 @@ def available_bytes(state, device):
     return state.budget[device]
 
 
-def small_input(features, embed_dim, features_per_group, target_tokens):
+def small_input(features, embed_dim, group_width, target_tokens):
     """Account for projection buffers and a dense attention workspace."""
     if not isinstance(features, torch.Tensor) or not features.is_cuda or features.ndim != 3:
         return False
     batch, rows, columns = features.shape
     if rows > 2048 or columns > 128:
         return False
-    groups = (columns + features_per_group - 1) // features_per_group + target_tokens
+    groups = (columns + group_width - 1) // group_width + target_tokens
     required = batch * rows * groups * (16 * embed_dim + 32 * max(rows, groups)) * 4
     try:
         free, _ = torch.cuda.mem_get_info(features.device)

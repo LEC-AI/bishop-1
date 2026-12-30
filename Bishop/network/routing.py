@@ -4,7 +4,7 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 from torch.nn.attention import SDPBackend, sdpa_kernel
-from .batching import autobatch
+from .batching import chunked
 
 WIDTH = 256
 HEAD_WIDTH = 32
@@ -13,8 +13,8 @@ LABEL_WIDTH = WIDTH * SLOTS
 ROW_LIMIT = 65535
 
 
-@autobatch(
-    batch_dim=1, split_args_names=("values",),
+@chunked(
+    axis=1, split_args_names=("values",),
     can_split=lambda a: a["values"].ndim >= 3,
 )
 def standardize(values, gain=None):
@@ -42,7 +42,7 @@ class Gain(nn.Module):
         return standardize(values, self.weight)
 
 
-@autobatch(batch_dim=0, split_args_names=("queries", "keys", "values"))
+@chunked(axis=0, split_args_names=("queries", "keys", "values"))
 def _context(queries, keys, values, *, across_columns):
     # Row attention uses the original, unstacked value precision. History
     # attention and target self-attention pack K and V before the SDPA call.
@@ -83,7 +83,7 @@ class AttentionRoute(nn.Module):
         self.combine = nn.Linear(projection_width, projection_width)
         self._plan_signature = (width, self.heads, history, across_columns, joint_output)
 
-    @autobatch(batch_dim=1, split_args_names=("vectors",),
+    @chunked(axis=1, split_args_names=("vectors",),
                signature_extra=lambda a: a["self"]._plan_signature)
     def _rescale(self, vectors, count):
         log_size = (
@@ -111,8 +111,8 @@ class AttentionRoute(nn.Module):
 
     # Split independent feature groups (history) or independent rows
     # (within-row attention). Never cut the softmax sequence or train prefix.
-    @autobatch(
-        batch_dim=1, split_args_names=("source", "context"),
+    @chunked(
+        axis=1, split_args_names=("source", "context"),
         can_split=lambda a: a["source"].ndim == a["context"].ndim == 4
         and a["source"].shape[:2] == a["context"].shape[:2],
         kv_feature_axis="kv_cache_hook",

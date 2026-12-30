@@ -4,7 +4,7 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-from .batching import autobatch
+from .batching import chunked
 from .routing import AttentionRoute, LABEL_WIDTH, SLOTS, WIDTH, standardize
 
 GATE_SIZE = 684
@@ -30,8 +30,8 @@ class GatedExpansion(nn.Module):
 
     # Column activations are [batch, rows, pairs, width]. Target activations
     # are [slots, batch * rows, width]. Axis 1 preserves all target banks.
-    @autobatch(
-        batch_dim=1, split_args_names=("values",),
+    @chunked(
+        axis=1, split_args_names=("values",),
         signature_extra=lambda a: (type(a["self"].control), WIDTH, GATE_SIZE),
     )
     def forward(self, values):

@@ -9,7 +9,7 @@ from sklearn.compose import ColumnTransformer, make_column_selector
 from sklearn.preprocessing import FunctionTransformer, LabelEncoder, MinMaxScaler, OneHotEncoder, OrdinalEncoder
 from sklearn.utils.validation import check_X_y, check_array
 
-from .basis import SparseSafeScale, rebalance
+from .basis import SparseSafeScale, rescale
 
 
 def _levels(series):
@@ -43,11 +43,11 @@ def _calendar_fields(frame, count):
     dates = [i for i in range(frame.shape[1]) if _training_dates(frame.iloc[:count, i])]
     if not dates:
         return frame
-    fields = ("unix_ns", "year", "month", "day", "dayofweek")
+    fields = ("epoch_ns", "year", "month", "day", "dayofweek")
     reserved = {str(name) for name in frame.columns}
     result = frame.iloc[:, [i for i in range(frame.shape[1]) if i not in dates]].copy()
     for i in dates:
-        if any(f"__datetime_{i}__{field}" in reserved for field in fields):
+        if any(f"date{i}.{field}" in reserved for field in fields):
             raise ValueError("A generated date feature would overwrite an input column.")
         pieces = [
             pd.to_datetime(part, format="mixed", errors="coerce", utc=True)
@@ -57,9 +57,9 @@ def _calendar_fields(frame, count):
         if pd.isna(fill):
             raise ValueError(f"No valid training timestamps in column {i}.")
         values = pd.concat([part.fillna(fill) for part in pieces], ignore_index=True)
-        result[f"__datetime_{i}__unix_ns"] = pd.to_numeric(values)
+        result[f"date{i}.epoch_ns"] = pd.to_numeric(values)
         for field in fields[1:]:
-            result[f"__datetime_{i}__{field}"] = getattr(values.dt, field).astype(np.int64)
+            result[f"date{i}.{field}"] = getattr(values.dt, field).astype(np.int64)
     result.columns = pd.RangeIndex(result.shape[1])
     return result
 
@@ -178,29 +178,25 @@ def _frequent(vector):
     return histogram.min() >= 10 and len(histogram) < len(vector) // 10
 
 
-def _encode_categories(matrix, count, discrete, options, key):
-    rule = options["encoding_strategy"]
+def _encode_categories(matrix, count, discrete, rule, key):
     if rule in ("numeric", "none"):
         return matrix
-    if rule == "onehot":
+    if rule == "indicators":
         encoder = OneHotEncoder(drop="if_binary", sparse_output=False, handle_unknown="ignore")
         stages = ColumnTransformer([("codes", encoder, discrete)], remainder="passthrough")
         stages.fit(matrix[:count])
-        converted = np.concatenate(
+        return np.concatenate(
             [stages.transform(matrix[:count]), stages.transform(matrix[count:])]
         )
-        if options.get("onehot_size_fallback", True) and converted.size >= 1_000_000:
-            return matrix
-        return converted
-    if not rule.startswith("ordinal"):
+    if rule not in ("ordinal", "permuted", "frequent"):
         raise ValueError(f"Unsupported category encoding {rule}")
-    if rule == "ordinal_strict_feature_shuffled":
+    if rule == "frequent":
         discrete = [col for col in discrete if _frequent(matrix[:count, col])]
     mapper = OrdinalEncoder(handle_unknown="use_encoded_value", unknown_value=np.nan)
     stages = ColumnTransformer([("codes", mapper, discrete)], remainder="passthrough")
     stages.fit(matrix[:count])
     converted = np.concatenate([stages.transform(matrix[:count]), stages.transform(matrix[count:])])
-    if rule.endswith("_shuffled"):
+    if rule != "ordinal":
         rng = np.random.default_rng(key)
         converted = np.array(converted, copy=True)
         for pos in range(len(discrete)):
@@ -245,10 +241,8 @@ def _signatures(matrix, count, key):
 class RecipeBook:
     def __init__(self, plans, seed):
         self.plans = plans
-        self.adaptive_svd = False
-        self.date_modes = [
-            (item.get("DatetimePreprocessing") or {}).get("enabled", False) for item in plans
-        ]
+        self.auto_solver = False
+        self.date_modes = [item["dates"] for item in plans]
         self.policies = tuple(dict.fromkeys(self.date_modes))
         random.seed(seed)
         self.keys = [random.randint(0, 10000) for _ in range(len(plans) * 10)]
@@ -273,22 +267,21 @@ class RecipeBook:
             mode = self.date_modes[index]
             current = sources[mode].copy()
             discrete = categories[mode]
-            if "PolynomialInteractionGenerator" in plan:
-                limit = plan["PolynomialInteractionGenerator"]["max_interaction_features"]
-                current = _products(current, count, limit, next(keys))
+            if "products" in plan:
+                current = _products(current, count, plan["products"], next(keys))
             next(keys)
             current, levels = _varying(current, count, discrete)
-            current, levels = rebalance(
-                current, count, levels, plan["RebalanceFeatureDistribution"], next(keys),
-                adaptive_svd=self.adaptive_svd,
+            current, levels = rescale(
+                current, count, levels, plan["feature_transform"], next(keys),
+                auto_solver=self.auto_solver,
             )
             current = _encode_categories(
-                current, count, levels, plan["CategoricalFeatureEncoder"], next(keys)
+                current, count, levels, plan["categories"], next(keys)
             )
-            if plan.get("FingerprintFeatureEncoder"):
+            if plan.get("row_signature"):
                 current = _signatures(current, count, next(keys))
             order = np.arange(current.shape[1])
-            mode = plan["FeatureShuffler"]["mode"]
+            mode = plan["order"]
             if mode == "rotate":
                 order = np.roll(order, self.rotations[index])
             elif mode == "shuffle":

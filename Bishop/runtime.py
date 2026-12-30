@@ -13,9 +13,6 @@ def lock_process():
         OPENBLAS_NUM_THREADS="1",
         NUMEXPR_NUM_THREADS="1",
         PYTORCH_ALLOC_CONF="expandable_segments:True",
-        RANK="0",
-        WORLD_SIZE="1",
-        MASTER_ADDR="127.0.0.1",
         PYTHONDONTWRITEBYTECODE="1",
     )
     if any(os.environ.get(k) != v for k, v in values.items()):
@@ -43,8 +40,8 @@ def reset_rng(*, deterministic=False):
 
 
 def create_estimator(
-    kind, *, model_path=None, inference_config_path=None, autobatch=False,
-    mix_precision=True, adaptive_svd=True, deterministic=False,
+    kind, *, model_path=None, config_path=None, chunking=False,
+    mixed_precision=True, auto_solver=True, deterministic=False,
 ):
     """Inherit CUDA autocast and backend settings. Select the SVD solver by matrix size."""
     from pathlib import Path
@@ -52,12 +49,12 @@ def create_estimator(
     from .weights import CONFIG, WEIGHTS, NAMES, read_bundle
     from .engine import Estimator
 
-    if not isinstance(autobatch, bool):
-        raise TypeError("autobatch must be a bool")
-    if not isinstance(adaptive_svd, bool):
-        raise TypeError("adaptive_svd must be a bool")
-    if not isinstance(mix_precision, bool):
-        raise TypeError("mix_precision must be a bool")
+    if not isinstance(chunking, bool):
+        raise TypeError("chunking must be a bool")
+    if not isinstance(auto_solver, bool):
+        raise TypeError("auto_solver must be a bool")
+    if not isinstance(mixed_precision, bool):
+        raise TypeError("mixed_precision must be a bool")
     if not isinstance(deterministic, bool):
         raise TypeError("deterministic must be a bool")
     reset_rng(deterministic=deterministic)
@@ -65,8 +62,8 @@ def create_estimator(
         raise ValueError(f"Unknown task: {kind}. Use classification or regression.")
     path = Path(model_path) if model_path is not None else WEIGHTS / NAMES[kind]
     config = (
-        Path(inference_config_path)
-        if inference_config_path is not None
+        Path(config_path)
+        if config_path is not None
         else CONFIG / f"{kind}.json"
     )
     if not path.is_file():
@@ -76,9 +73,9 @@ def create_estimator(
     return Estimator(
         tensors=read_bundle(path, kind),
         device=torch.device("cuda:0"),
-        inference_config=str(config),
-        autobatch=autobatch,
-        mix_precision=mix_precision,
-        adaptive_svd=adaptive_svd,
+        config=str(config),
+        chunking=chunking,
+        mixed_precision=mixed_precision,
+        auto_solver=auto_solver,
         deterministic=deterministic,
     )

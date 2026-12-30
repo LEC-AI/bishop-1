@@ -25,11 +25,10 @@ def build_parser():
     )
     parser.add_argument(
         "--task-type",
-        "--task_type",
         required=True,
         type=str.lower,
-        choices=["classification", "cls", "regression", "reg"],
-        help="Classification (cls) or regression (reg).",
+        choices=["classification", "regression"],
+        help="The prediction task.",
     )
     inputs = parser.add_mutually_exclusive_group(required=True)
     inputs.add_argument(
@@ -38,44 +37,39 @@ def build_parser():
     )
     inputs.add_argument(
         "--data-dir",
-        "--data_dir",
         type=Path,
         help="Directory with train.csv and query.csv (or test.csv).",
     )
     parser.add_argument(
         "--model-path",
-        "--model_path",
         type=Path,
         required=True,
         help="Local Bishop-1_cls.safetensors or Bishop-1_reg.safetensors file.",
     )
     parser.add_argument(
-        "--inference-config-path",
-        "--inference_config_path",
+        "--config-path",
         type=Path,
         help="Override the packaged task-specific JSON configuration.",
     )
     parser.add_argument("--target", help="Training label column (default: last column).")
     parser.add_argument(
         "--device",
-        "--gpuid",
-        dest="gpuid",
+        dest="gpu",
         type=gpu_index,
         metavar="GPU",
         help="A physical GPU index such as cuda:0 or 0. Defaults to CUDA_VISIBLE_DEVICES or 0.",
     )
     parser.add_argument(
         "--output-path",
-        "--output_path",
         type=Path,
         help="Save predictions as .csv or raw model output as .npy.",
     )
     parser.add_argument(
-        "--autobatch", action=argparse.BooleanOptionalAction, default=False,
-        help="Enable operator-level AutoBatch V2 independently of query batching (default off).",
+        "--chunking", action=argparse.BooleanOptionalAction, default=False,
+        help="Split individual operations to fit memory, independently of query batching (default off).",
     )
     parser.add_argument(
-        "--adaptive-svd", action=argparse.BooleanOptionalAction, default=True,
+        "--auto-solver", action=argparse.BooleanOptionalAction, default=True,
         help="Select ARPACK or cuML by training matrix size (default on). Disable for ARPACK only.",
     )
     parser.add_argument(
@@ -83,7 +77,7 @@ def build_parser():
         help="Request deterministic algorithms and disable TF32 and FlashAttention (default off).",
     )
     parser.add_argument(
-        "--mix-precision", action=argparse.BooleanOptionalAction, default=True,
+        "--mixed-precision", action=argparse.BooleanOptionalAction, default=True,
         help="Use CUDA autocast with the current PyTorch dtype (default on).",
     )
     parser.set_defaults(run=predict)
@@ -97,12 +91,12 @@ def main(argv=None):
 
 
 def predict(args, parser):
-    task = "classification" if args.task_type in ("classification", "cls") else "regression"
+    task = args.task_type
     folder = Path(__file__).resolve().parent / "datasets" / task if args.datasets else args.data_dir
     train_path, test_path = folder / "train.csv", folder / "query.csv"
     if not args.datasets and not test_path.exists() and (folder / "test.csv").is_file():
         test_path = folder / "test.csv"
-    for path in (train_path, test_path, args.model_path, args.inference_config_path):
+    for path in (train_path, test_path, args.model_path, args.config_path):
         if path is not None and not path.is_file():
             parser.error(f"File not found: {path.name}")
     if args.output_path:
@@ -111,8 +105,8 @@ def predict(args, parser):
         if args.output_path.exists():
             parser.error(f"Output already exists: {args.output_path.name}")
 
-    if args.gpuid is not None:
-        os.environ["CUDA_VISIBLE_DEVICES"] = str(args.gpuid)
+    if args.gpu is not None:
+        os.environ["CUDA_VISIBLE_DEVICES"] = str(args.gpu)
     else:
         os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0")
     if args.deterministic:
@@ -135,9 +129,9 @@ def predict(args, parser):
         y_train = y_train.astype(float)
 
     model = create_estimator(
-        task, model_path=args.model_path, inference_config_path=args.inference_config_path,
-        autobatch=args.autobatch, mix_precision=args.mix_precision,
-        adaptive_svd=args.adaptive_svd, deterministic=args.deterministic,
+        task, model_path=args.model_path, config_path=args.config_path,
+        chunking=args.chunking, mixed_precision=args.mixed_precision,
+        auto_solver=args.auto_solver, deterministic=args.deterministic,
     )
     raw = model.infer(train, y_train, test[train.columns], task_type=task.title())
     if task == "classification":
@@ -166,6 +160,6 @@ def predict(args, parser):
 
 
 if __name__ == "__main__":
-    # Keep direct calls to the standalone example compatible with earlier scripts.
+    # A bare option list runs the predict command.
     argv = sys.argv[1:]
     main(["predict", *argv] if argv and argv[0].startswith("-") else argv)
